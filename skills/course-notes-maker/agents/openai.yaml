@@ -1,0 +1,4 @@
+interface:
+  display_name: "课程复习笔记"
+  short_description: "按课件和教材分阶段整理、复核并编译可打印的复习笔记"
+  default_prompt: "使用 $course-notes-maker 整理当前目录的课程资料，先给我大纲和重点建议。"

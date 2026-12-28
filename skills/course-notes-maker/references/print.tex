@@ -1,0 +1,32 @@
+\documentclass[UTF8,a4paper,zihao=5,fontset=none]{ctexart}
+\usepackage[a4paper,top=1.65cm,bottom=1.65cm,left=1.75cm,right=1.65cm,footskip=0.85cm]{geometry}
+\usepackage{fontspec,amsmath,amssymb,graphicx,array,longtable}
+\usepackage[hidelinks,unicode]{hyperref}
+\IfFontExistsTF{Cambria}{\setmainfont{Cambria}}{\setmainfont{@@LATIN@@}}
+\IfFontExistsTF{SimSun}{\setCJKmainfont[AutoFakeBold=2]{SimSun}\setCJKmonofont{SimSun}}{\setCJKmainfont[AutoFakeBold=2]{@@CJK@@}\setCJKmonofont{@@CJK@@}}
+\IfFontExistsTF{Consolas}{\setmonofont{Consolas}}{\setmonofont{@@MONO@@}}
+\ctexset{section={format=\large\bfseries,beforeskip=1.1ex,afterskip=.65ex},
+  subsection={format=\normalsize\bfseries,beforeskip=.9ex,afterskip=.4ex},
+  subsubsection={format=\normalsize\bfseries,beforeskip=.7ex,afterskip=.3ex},
+  contentsname=目录}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{.19em}
+\setlength{\emergencystretch}{2em}
+\setlength{\LTpre}{.22em}
+\setlength{\LTpost}{.22em}
+\renewcommand{\arraystretch}{1.12}
+\setcounter{tocdepth}{2}
+\pagestyle{plain}
+\hypersetup{pdftitle={@@TITLE@@},pdfauthor={}}
+\newlength{\codeunit}
+\newcommand{\codebegin}{\par\begingroup\small\ttfamily\raggedright
+  \setlength{\parskip}{0pt}\settowidth{\codeunit}{0}\hyphenpenalty=10000}
+\newcommand{\codeend}{\par\endgroup}
+\begin{document}
+\begin{center}
+{\zihao{2}\bfseries @@TITLE@@}
+\end{center}
+\tableofcontents
+\clearpage
+@@CHAPTERS@@
+\end{document}
