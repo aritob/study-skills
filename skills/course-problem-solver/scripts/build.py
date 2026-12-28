@@ -132,6 +132,7 @@ def figures(lines, folder, output, chapter, data):
             raise ValueError("插图须提供文件、图题和来源")
         number = len(data["figures"]) + 1
         name = f"image-{chapter}-{number}.png"
+        data["assets"][path] = digest((folder / path).read_bytes())
         with Image.open(folder / path) as original:
             im = ImageOps.exif_transpose(original).convert("RGBA")
             base = Image.new("RGB", im.size, "white")
@@ -146,7 +147,7 @@ def figures(lines, folder, output, chapter, data):
             groups.append([(name, label, wide)])
     result = []
     for group in groups:
-        width, height = ("0.485", "5.5") if len(group) == 2 else ("0.98", "6.5")
+        width, height = ("0.485", "5.5") if len(group) == 2 else ("0.98", str(data["height"]))
         cells = []
         for name, label, _ in group:
             cells.append(r"\begin{minipage}[c]{" + width + r"\linewidth}\centering" +
@@ -178,6 +179,8 @@ def chapter_tex(path, output, chapter, data, compact=False):
                 numbered = re.match(r"(?:第\s*(\d+)\s*章|(\d+)\.\d+)", label)
                 if numbered:
                     data["chapter_number"] = int(numbered[1] or numbered[2])
+            if level == 2 and data["per_page"] and len(data["headings"]) > 1:
+                result.append(r"\clearpage")
             command = ("section", "subsection", "subsubsection")[level - 1]
             result.append(r"\phantomsection" + "\\" + command + "*{" + title + "}")
             if level < 3:
@@ -231,8 +234,6 @@ def compile_pdf(engine, output, offline):
     if engine == "xelatex" and xelatex:
         cmd = [xelatex, "-interaction=nonstopmode", "-no-shell-escape", "-halt-on-error", "solutions.tex"]
         names = ["solutions.aux", "solutions.out"]
-        if r"\tableofcontents" in (output / "solutions.tex").read_text(encoding="utf8"):
-            names.append("solutions.toc")
         for _ in range(4):
             before = [p.read_bytes() if p.exists() else b"" for p in
                       (output / name for name in names)]
@@ -240,7 +241,7 @@ def compile_pdf(engine, output, offline):
             if before == [(output / name).read_bytes() for name in names]:
                 break
         else:
-            raise RuntimeError("目录或引用未收敛")
+            raise RuntimeError("书签或引用未收敛")
     elif engine == "tectonic" and tectonic:
         env = os.environ.copy()
         if sys.platform == "win32" and not env.get("FONTCONFIG_FILE"):
@@ -270,11 +271,14 @@ def build(args, mode, questions, answers):
         path.write_text(body, encoding="utf8")
         if args.engine == "text":
             continue
-        data = {"base": args.answers.resolve().parent, "headings": [], "figures": [], "code": []}
+        data = {"base": args.answers.resolve().parent, "assets": {}, "height": args.figure_height,
+                "per_page": args.question_pages, "headings": [], "figures": [], "code": []}
         content = chapter_tex(path, output, index, data, args.layout == "compact")
         del data["base"]
         name = f"part-{index}.tex"
         (output / name).write_text(content, encoding="utf-8")
+        if args.question_pages and index > 1:
+            inputs.append(r"\clearpage")
         inputs.append(r"\input{" + name + "}")
         manifest["chapters"].append(data)
     if args.engine == "text":
@@ -284,11 +288,8 @@ def build(args, mode, questions, answers):
     if len(set(captions)) != len(captions):
         raise ValueError("图号重复，请检查章标题及分章文件顺序")
     template = TEMPLATE.read_text(encoding="utf-8")
-    opening = r"\tableofcontents" + "\n" + r"\clearpage"
-    if args.layout == "compact":
-        opening = r"\vspace{4pt}"
     for key, value in (("CJK", args.cjk), ("LATIN", args.latin), ("MONO", args.mono),
-                       ("OPENING", opening), ("TITLE", plain(title)),
+                       ("TITLE", plain(title)),
                        ("CHAPTERS", "\n".join(inputs))):
         template = template.replace("@@" + key + "@@", value)
     (output / "solutions.tex").write_text(template, encoding="utf-8")
@@ -296,6 +297,13 @@ def build(args, mode, questions, answers):
         compile_pdf(args.engine, output, args.offline)
 
     manifest["files"] = {p.name: digest(p.read_bytes()) for p in artifacts(output, len(chapters), args.engine)}
+    for i, part in enumerate(manifest["chapters"], 1):
+        for j in range(1, len(part["figures"]) + 1):
+            pic = output / f"image-{i}-{j}.png"
+            manifest["files"][pic.name] = digest(pic.read_bytes())
+    manifest["options"] = {"title": args.title, "question_pages": args.question_pages,
+                           "figure_height": args.figure_height, "cjk": args.cjk,
+                           "latin": args.latin, "mono": args.mono}
     (output / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf8")
 
 
@@ -307,14 +315,17 @@ def main():
     parser.add_argument("--mode", choices=["both", "brief", "detail"], default="both")
     parser.add_argument("--title", required=True)
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--layout", choices=["toc", "compact"], default="toc",
-                        help="toc 首页目录，compact 首页正文和两级书签")
+    parser.add_argument("--layout", choices=["compact"], default="compact", help=argparse.SUPPRESS)
+    parser.add_argument("--question-pages", action="store_true", help="每道大题另起一页")
+    parser.add_argument("--figure-height", type=float, default=6.5, help="单图高度上限（cm）")
     parser.add_argument("--engine", choices=["auto", "xelatex", "tectonic", "source", "text"], default="auto")
     parser.add_argument("--offline", action="store_true")
     parser.add_argument("--cjk", default="FandolSong-Regular")
     parser.add_argument("--latin", default="Latin Modern Roman")
     parser.add_argument("--mono", default="Latin Modern Mono")
     args = parser.parse_args()
+    if not 0 < args.figure_height <= 24:
+        parser.error("单图高度应在 0 至 24 cm 之间")
     questions, answers = validated(args.index, args.answers, args.verified)
     for mode in (("brief", "detail") if args.mode == "both" else (args.mode,)):
         build(args, mode, questions, answers)

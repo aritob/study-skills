@@ -2,7 +2,7 @@
 
 ## 环境与路径
 
-从课程项目的独立工作目录运行。将下列 SKILL 替换为本技能目录，路径有空格时用双引号包住脚本路径。
+在题集目录下创建 _work/，切换到其中运行。将下列 SKILL 替换为本技能目录，路径有空格时用双引号包住脚本路径。
 用本机 Python 3.10+ 的实际命令替换 python。脚本使用 pathlib、UTF-8 和相对模板路径。
 验算只需标准库，提取需 lxml、PyMuPDF 和 Pillow，构建需 Pillow，PDF 检查需 PyMuPDF 和 Pillow。
 建议 PyMuPDF 1.24.3 以上。先选现有环境，确需安装时在项目虚拟环境中执行以下命令。
@@ -56,7 +56,7 @@ index.json 是按原题顺序排列的数组，以下演示一道带两个小问
 ]
 ~~~
 
-- group 连续相同的题合并为一章。title 必须含原题号，作为二级目录及书签，公式用单个美元符包围。
+- group 连续相同的题合并为一章。title 必须含原题号，作为二级标题及书签，公式用单个美元符包围。
 - id 全卷唯一且稳定。无小问时删去 parts，把 check、official 放在题对象上，直接用题 ID 写答案。
 - 有小问时只为各小问写答案。label 用纯文字编号和短语，保持题内唯一，避免正文再次逐字引用该标签。
 - source 和 basis 必填。按需加 statement、figures、conventions、issues、status 或小问来源，供人工跟踪。
@@ -66,6 +66,11 @@ index.json 是按原题顺序排列的数组，以下演示一道带两个小问
 - 有参考答案则填写 official，必须提供 comparison。差异未决或影响作答时设 disputed 为 true。
 
 answers.json 用题或小问 ID 为键，公共步骤与结论只写一次。
+- 多步题在 index.json 的作答单元中设置 "multistep": true，缺 expand 会被拒绝。需写实际代入、中间值及舍入说明。
+  例如级数近似列出前几项、部分和、截断依据及舍入后结果。脚本只检查字段，人工核实推导。
+- 在答案中设置 "join": true，精简版合并两个行内片段。例如 steps 是 $s=2+3$，answer 是 $s=5$，
+  得到 $s=2+3=5$。仅对严格等式合并重复左式。近似用 \approx，保留单位。长式、代码和表格不启用。
+  详细版仍按步骤、expand 和完整结论输出。
 
 ~~~json
 {
@@ -139,6 +144,24 @@ def select(values, threshold):
 ```
 ~~~
 
+## 数据作图
+
+需要时安装 matplotlib>=3.6。保存下例为 plot.json，运行 python SKILL/scripts/plot.py plot.json --out figures/q1.png。
+用 @single 插入，打包加 --include plot.json。
+
+~~~json
+{"kind":"step","x":[0,1,2,3],"xlabel":"$t$ (s)",
+ "series":[{"label":"$y_1$","y":[0,1,0]},{"label":"$y_2$","y":[-1,0,1]}]}
+~~~
+
+- step 的 x 是递增区间边界，y 比 x 少一项。不自动添加首尾跳变。line 按点连线，x 与 y 等长。
+  多组数据共享横轴分行显示。标签注明单位。
+- 矢量图用 {"kind":"vectors","xlabel":"$x$","ylabel":"$y$","series":[{"label":"$v_1$","xy":[1,0]}]}。
+  指定终点坐标，统一原点、等比例坐标轴，同一端点合并标签。复杂区域及角度标注另行绘制。
+- 使用 MathText 数学标签如 "$I_{\\mathrm{d}}$"。中文设置 font 为本机可用中文字体族名，避免固定字体路径。
+  默认灰度 300 dpi。检查有限数、长度和部分标签碰撞。人工核对文字与线条交叉、刻度、每个区间和方向。
+  图密时分组或用 --figure-height 9 增高单图，不省略必要刻度。
+
 ## 独立验算
 
 为本批编写并审阅 tests.py。verify.py 用当前解释器的隔离模式调用指定脚本，传入答案绝对路径，
@@ -175,11 +198,29 @@ python SKILL/scripts/check.py out --index index.json --answers answers.json --ve
 
 - 默认 --mode both。只要一版时构建和检查均加 --mode brief 或 --mode detail。
 - 定稿前用 --engine text 生成 Markdown 供确认。--engine source 生成 Markdown 及 TeX，不触发 PDF 检查。
-- 默认 --engine auto 优先 xelatex，其次 tectonic。--layout compact 跳过目录页，保留书签。
+- 默认 --engine auto 优先 xelatex，其次 tectonic。任何题量都无目录，首页接正文，保留两级书签。
+- 默认连续排题。--question-pages 每题另起一页。--figure-height 设置单图高度上限，单位 cm，默认 6.5。
 - 每次使用独立输出目录。out/brief 和 out/detail 含 part-N.md、part-N.tex、solutions.tex、
   solutions.pdf、编译日志和 manifest.json。交付时分别命名精简版和详细版，TeX 与配图保持同目录。
 - check.py 生成各版 audit.json、preview/overview-*.png 和重点页面 page-*.png。非零退出须排查。
-  检查题目与小问覆盖、源稿重建比对、构建文件变更、书签及目录、页面实际墨迹边距和字体。
+  检查题目与小问覆盖、源稿重建比对、构建文件变更、书签及首页正文、页面实际墨迹边距和字体。
   书签起始页记录为 question_page。预览中逐项核实复杂公式、重复标签、换行、图例和代码缩进。
 - 清单或答案修改后旧记录失效。修改测试、依据、图片、模板后也要主动重跑受影响的步骤。
   自动检查无法发现原题未登记的要求，也不能证明解题逻辑正确。保留核验范围与未决事项。
+
+## 交付与复建
+
+在 _work/ 中保留 index.json、answers.json、verified.json，以及有验算时的 tests.py。
+题图放 figures/，相对引用。使用 out 作为本次 PDF 构建目录。视觉核对后执行以下命令。
+
+~~~text
+python SKILL/scripts/package.py . --out ..
+~~~
+
+- 脚本重跑自检，拒绝覆盖同名成品。单版加 --mode brief 或 --mode detail。仅文字时直接整理指定稿件及配图。
+- 每份额外依赖重复传 --include，如 --include data.json --include plots.py。只收录重建所需文件。
+  不整包收录原始教材、私人资料或缓存。单版源包仍含公共答案数据，按用户分享范围交付。
+- 输出标题命名的 PDF、Markdown、figures/（有图时）和题解源稿.zip。源包保留输入、图片、验算程序和记录、
+  编译源文件、必要工具及 options.json。配图、验算或正文修改后重新验算和构建。
+- 在新目录解压，按 options.json 还原标题、模式、字体、高度和分页选项。用 skill 替代上文 SKILL，
+  按验算、构建、检查顺序执行。先审阅再运行程序，核对额外依赖及图像，不依赖原机工作目录。

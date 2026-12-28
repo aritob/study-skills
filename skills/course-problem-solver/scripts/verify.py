@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -62,6 +63,11 @@ def load(index, answers):
                 raise ValueError("漏题或漏小问 " + key)
             row = rows[key]
             require(row, "steps", "answer", "why", "review")
+            if u.get("multistep"):
+                require(row, "expand")
+            if row.get("join") and any("\n" in row[k] or row[k].startswith(("|", "@", chr(96)*3, "$$"))
+                                       for k in ("steps", "answer")):
+                raise ValueError(key + " 仅行内步骤和结果可合并")
             if type(u.get("check")) is not bool:
                 raise ValueError(key + " 缺少布尔字段 check")
             if u["check"]:
@@ -89,6 +95,15 @@ def validated(index, answers, report):
     return qs, rows
 
 
+def joined(row):
+    steps, answer = row["steps"], row["answer"]
+    # Merge only identical left sides in simple equalities, preserving units and qualifiers.
+    first, last = [re.fullmatch(r"\$([^=$]+)=([^$]+)\$[。.]?", s) for s in (steps, answer)]
+    if first and last and first[1] == last[1]:
+        return f"${first[1]}={first[2]}={last[2]}$。"
+    return steps + " " + answer
+
+
 def render(qs, rows, mode):
     chapters = []
     last = None
@@ -108,10 +123,14 @@ def render(qs, rows, mode):
                 lines.append("@part " + u["label"])
             if mode == "detail":
                 lines.append("**思路**　" + row["why"])
-            lines.append(row["steps"])
+            if mode == "brief" and row.get("join"):
+                lines.append(joined(row))
+            else:
+                lines.append(row["steps"])
             if mode == "detail" and row.get("expand"):
                 lines.append(row["expand"])
-            lines.append(row["answer"])
+            if mode != "brief" or not row.get("join"):
+                lines.append(row["answer"])
             if row.get("comparison") and (mode == "detail" or row.get("disputed")):
                 lines.append("**参考答案核对**　" + row["comparison"])
             if mode == "detail":
