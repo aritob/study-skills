@@ -17,6 +17,8 @@
 \renewcommand{\arraystretch}{1.12}
 \setcounter{tocdepth}{2}
 \pagestyle{plain}
+\newcommand{\pt}[2]{\par\noindent\hangindent=1.5em\hangafter=1 #1\ #2\par}
+\newcommand{\subpt}[2]{\par\noindent\hspace*{1.5em}\hangindent=3.3em\hangafter=1 （#1）#2\par}
 \hypersetup{pdftitle={@@TITLE@@},pdfauthor={}}
 \newlength{\codeunit}
 \newcommand{\codebegin}{\par\begingroup\small\ttfamily\raggedright
@@ -26,7 +28,6 @@
 \begin{center}
 {\zihao{2}\bfseries @@TITLE@@}
 \end{center}
-\tableofcontents
-\clearpage
+@@OPENING@@
 @@CHAPTERS@@
 \end{document}

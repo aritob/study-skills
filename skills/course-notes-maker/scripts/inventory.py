@@ -105,10 +105,27 @@ def slides(path, output):
                 flags.append("小结候选")
             if number > len(ordered) - 3:
                 flags.append("末尾页")
-            if not body.strip() or node.xpath(".//p:oleObj | .//p:cxnSp | .//p:graphicFrame[not(.//a:tbl)]", namespaces=NS):
+            if not body.strip() or node.xpath(
+                    ".//p:oleObj | .//p:cxnSp | .//p:grpSp | .//a:custGeom | "
+                    ".//p:graphicFrame[not(.//a:tbl)]", namespaces=NS):
                 flags.append("检查图形或嵌入对象")
             pages.append({"page": number, "text": file, "flags": flags, "images": pics})
     return {"total": len(ordered), "pages": pages}
+
+
+def preview(page, path):
+    page.get_pixmap(matrix=fitz.Matrix(1.6, 1.6), colorspace=fitz.csGRAY).save(path)
+
+
+def attach_render(info, output, path):
+    with fitz.open(path) as doc:
+        if len(doc) != info["total"]:
+            raise ValueError("渲染 PDF 页数与幻灯片数不符，请逐页导出并检查隐藏页")
+        for item in info["pages"]:
+            name = f"page-{item['page']:04}.png"
+            preview(doc[item["page"] - 1], output / name)
+            item["preview"] = name
+    info["rendered_pdf"] = str(path.resolve())
 
 
 def pdf(path, output, interval):
@@ -122,8 +139,7 @@ def pdf(path, output, interval):
             name = f"page-{number:04}"
             text = page.get_text(sort=True)
             (output / (name + ".txt")).write_text(text, encoding="utf-8")
-            page.get_pixmap(matrix=fitz.Matrix(1.6, 1.6), colorspace=fitz.csGRAY).save(
-                output / (name + ".png"))
+            preview(page, output / (name + ".png"))
             pages.append({"page": number, "label": page.get_label(), "text": name + ".txt",
                           "preview": name + ".png", "review_scan": len(text.strip()) < 40})
         return {"total": len(doc), "bookmarks": doc.get_toc(), "pages": pages}
@@ -134,7 +150,10 @@ def main():
     parser.add_argument("files", type=Path, nargs="+")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--pages", help="PDF first-last, inclusive")
+    parser.add_argument("--rendered-pdf", type=Path, help="单份 PPTX 按原顺序逐页导出的 PDF")
     args = parser.parse_args()
+    if args.rendered_pdf and (len(args.files) != 1 or args.files[0].suffix.lower() != ".pptx"):
+        parser.error("--rendered-pdf 仅用于单份 PPTX")
     if args.pages and not re.fullmatch(r"\d+-\d+", args.pages):
         parser.error("页码格式为首位-末位")
     interval = tuple(map(int, args.pages.split("-"))) if args.pages else None
@@ -146,6 +165,8 @@ def main():
         kind = path.suffix.lower()
         if kind == ".pptx":
             info = slides(path, folder)
+            if args.rendered_pdf:
+                attach_render(info, folder, args.rendered_pdf)
         elif kind == ".pdf":
             info = pdf(path, folder, interval)
         else:

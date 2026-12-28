@@ -69,6 +69,17 @@ def heading(text, level):
     return r"\texorpdfstring{" + rendered + "}{" + plain(label) + "}", label, True
 
 
+def paragraph(line, compact):
+    if compact:
+        point = re.fullmatch(r"(\d+\.)\s+(.+)", line)
+        subpoint = re.fullmatch(r"（(\d+)）\s*(.+)", line)
+        if point or subpoint:
+            command = r"\pt" if point else r"\subpt"
+            label, body = (point or subpoint).groups()
+            return command + "{" + label + "}{" + inline(body) + "}"
+    return inline(line) + r"\par"
+
+
 def table(lines):
     rows = [re.split(r"(?<!\\)\|", line[1:-1]) for line in lines]
     count = len(rows[0])
@@ -89,7 +100,9 @@ def table(lines):
         cells = [inline(s.strip().replace(r"\|", "|")) for s in row]
         if not index:
             cells = [r"\textbf{" + s + "}" for s in cells]
-        body.append(" & ".join(cells) + r" \\ \hline")
+        # Keep the last two data rows together when a table spans pages.
+        end = r" \\* \hline" if index > 0 and index == len(rows) - 2 else r" \\ \hline"
+        body.append(" & ".join(cells) + end)
     header = r"\hline " + body[0]
     return "\n".join([r"\begingroup\small\setlength{\tabcolsep}{4pt}",
                       r"\begin{longtable}{|" + cols + "|}", header, r"\endfirsthead",
@@ -124,7 +137,7 @@ def figures(lines, folder, output, chapter, data):
             base.paste(im, mask=im.getchannel("A"))
             base.convert("L").save(output / name)
             wide = im.width / im.height >= 3.15 or directive == "@single"
-        label = f"图 {chapter}-{number} {caption}（来源：{source}）"
+        label = f"图 {data.get('chapter_number', chapter)}-{number} {caption}（来源：{source}）"
         data["figures"].append(label)
         if groups and len(groups[-1]) == 1 and not groups[-1][0][2] and not wide:
             groups[-1].append((name, label, wide))
@@ -144,7 +157,7 @@ def figures(lines, folder, output, chapter, data):
     return "\n".join(result)
 
 
-def chapter_tex(path, output, chapter, data):
+def chapter_tex(path, output, chapter, data, compact=False):
     lines = path.read_text(encoding="utf-8-sig").splitlines()
     if not next((s for s in lines if s.strip()), "").startswith("# "):
         raise ValueError(f"{path} 须以章标题开头")
@@ -159,6 +172,11 @@ def chapter_tex(path, output, chapter, data):
         if match:
             level = len(match[1])
             title, label, has_math = heading(match[2], level)
+            if level == 1 and not data["headings"]:
+                # Keep the source chapter number in a standalone section such as 3.2.
+                numbered = re.match(r"(?:第\s*(\d+)\s*章|(\d+)\.\d+)", label)
+                if numbered:
+                    data["chapter_number"] = int(numbered[1] or numbered[2])
             command = ("section", "subsection", "subsubsection")[level - 1]
             result.append(r"\phantomsection" + "\\" + command + "*{" + title + "}")
             if level < 3:
@@ -198,7 +216,7 @@ def chapter_tex(path, output, chapter, data):
         else:
             if line.startswith(("#", "@fig", "@single", "$$")):
                 raise ValueError(f"{path}:{i} 格式错误")
-            result.append(inline(line) + r"\par")
+            result.append(paragraph(line, compact))
     return "\n".join(result)
 
 
@@ -239,6 +257,8 @@ def main():
     parser.add_argument("chapters", type=Path, nargs="+")
     parser.add_argument("--title", required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--layout", choices=["toc", "compact"], default="toc",
+                        help="toc 首页目录，compact 首页正文和两级书签")
     parser.add_argument("--engine", choices=["auto", "xelatex", "tectonic", "source"], default="auto")
     parser.add_argument("--offline", action="store_true")
     parser.add_argument("--cjk", default="FandolSong-Regular")
@@ -247,18 +267,26 @@ def main():
     args = parser.parse_args()
     output = args.out.resolve()
     output.mkdir(parents=True, exist_ok=True)
-    manifest = {"title": args.title, "chapters": []}
+    manifest = {"title": args.title, "layout": args.layout, "chapters": []}
     inputs = []
     for index, path in enumerate(args.chapters, 1):
         data = {"headings": [], "figures": [], "code": []}
-        content = chapter_tex(path, output, index, data)
+        content = chapter_tex(path, output, index, data, args.layout == "compact")
         name = f"part-{index}.tex"
         (output / name).write_text(content, encoding="utf-8")
         inputs.append(r"\input{" + name + "}")
         manifest["chapters"].append(data)
+    captions = [caption.split(" ", 2)[1] for part in manifest["chapters"]
+                for caption in part["figures"]]
+    if len(set(captions)) != len(captions):
+        raise ValueError("图号重复，请检查章标题及分章文件顺序")
     template = TEMPLATE.read_text(encoding="utf-8")
+    opening = r"\tableofcontents" + "\n" + r"\clearpage"
+    if args.layout == "compact":
+        opening = r"\vspace{4pt}"
     for key, value in (("CJK", args.cjk), ("LATIN", args.latin), ("MONO", args.mono),
-                       ("TITLE", plain(args.title)), ("CHAPTERS", "\n".join(inputs))):
+                       ("OPENING", opening), ("TITLE", plain(args.title)),
+                       ("CHAPTERS", "\n".join(inputs))):
         template = template.replace("@@" + key + "@@", value)
     (output / "notes.tex").write_text(template, encoding="utf-8")
     (output / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2),
