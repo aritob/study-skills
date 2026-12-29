@@ -62,9 +62,23 @@ def load(index, answers):
             if key not in rows:
                 raise ValueError("漏题或漏小问 " + key)
             row = rows[key]
-            require(row, "steps", "answer", "why", "review")
-            if u.get("multistep"):
+            require(row, "steps", "answer")
+            if "narrative" in row:
+                require(row, "narrative")
+                detail_text(row)
+            else:
+                require(row, "why", "review")
+            if u is not q and "detail_label" in u:
+                if not isinstance(u["detail_label"], str):
+                    raise ValueError(key + " 的 detail_label 须为字符串")
+                if not u["detail_label"].strip():
+                    require(row, "anchor")
+                    if row["anchor"] not in detail_text(row):
+                        raise ValueError(key + " 缺少详细版定位短语")
+            if u.get("multistep") and ("narrative" not in row or "[[expand]]" in row["narrative"]):
                 require(row, "expand")
+            if u.get("multistep") and row.get("narrative", "").strip() in ("[[answer]]", "[[display]]"):
+                raise ValueError(key + " 多步题缺少推导")
             if row.get("join") and any("\n" in row[k] or row[k].startswith(("|", "@", chr(96)*3, "$$"))
                                        for k in ("steps", "answer")):
                 raise ValueError(key + " 仅行内步骤和结果可合并")
@@ -104,6 +118,49 @@ def joined(row):
     return steps + " " + answer
 
 
+def detail_text(row):
+    """Keep the verified answer immutable while letting the author compose around it."""
+    if "narrative" not in row:
+        return "\n\n".join(row[k] for k in ("why", "steps", "expand", "answer", "review")
+                           if row.get(k))
+    body = row["narrative"]
+    if body.count("[[answer]]") + body.count("[[display]]") != 1:
+        raise ValueError("详细版每个作答单元必须引用一次 [[answer]] 或 [[display]]")
+    # Preserve shared illustrations, code and uncertainty notes.
+    if "[[steps]]" not in body and any(marker in row["steps"] for marker in
+                                       ("@fig|", "@single|", chr(96)*3, "[待核对", "[补充")):
+        raise ValueError("含题图、代码、疑点或补充的步骤须引用 [[steps]]")
+    def substitute(match):
+        name = match[1]
+        if name == "display":
+            formula = re.fullmatch(r"\$([^$\n]+)\$[。.]?", row["answer"])
+            if not formula or match[0] not in body.splitlines():
+                raise ValueError("[[display]] 须独占一行，答案须为单个行内公式")
+            return "$$\n" + formula[1] + "\n$$"
+        if name not in ("steps", "expand", "answer") or not row.get(name):
+            raise ValueError("无效或缺失的详细版字段 " + name)
+        return row[name]
+    return re.sub(r"\[\[(\w+)\]\]", substitute, body)
+
+
+def detail_solution(q, rows):
+    lines = ["**解**"]
+    comparisons = []
+    for u in units(q):
+        row = rows[u["id"]]
+        if u is not q:
+            label = u.get("detail_label", u["label"]).strip()
+            if label:
+                lines.append("@part " + label)
+        lines.append(detail_text(row))
+        if row.get("comparison"):
+            comparisons.append((u["label"] + "　" if u is not q else "") + row["comparison"])
+    if comparisons:
+        lines.append("参考答案核对　" + "\n".join(comparisons))
+    lines.append("参考　" + q["basis"])
+    return lines
+
+
 def render(qs, rows, mode):
     chapters = []
     last = None
@@ -116,25 +173,18 @@ def render(qs, rows, mode):
         if q.get("given"):
             lines.append(q["given"])
         if mode == "detail":
-            lines.append("**考点出处**　" + q["basis"])
+            lines.extend(detail_solution(q, rows))
+            continue
         for u in units(q):
             row = rows[u["id"]]
             if u is not q:
                 lines.append("@part " + u["label"])
-            if mode == "detail":
-                lines.append("**思路**　" + row["why"])
-            if mode == "brief" and row.get("join"):
+            if row.get("join"):
                 lines.append(joined(row))
             else:
-                lines.append(row["steps"])
-            if mode == "detail" and row.get("expand"):
-                lines.append(row["expand"])
-            if mode != "brief" or not row.get("join"):
-                lines.append(row["answer"])
-            if row.get("comparison") and (mode == "detail" or row.get("disputed")):
+                lines.extend([row["steps"], row["answer"]])
+            if row.get("comparison") and row.get("disputed"):
                 lines.append("**参考答案核对**　" + row["comparison"])
-            if mode == "detail":
-                lines.append("**易错与检验**　" + row["review"])
     return ["\n\n".join(lines) + "\n" for lines in chapters]
 
 

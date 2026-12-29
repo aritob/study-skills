@@ -58,7 +58,7 @@ def compact_headings(doc, entries, math_indices):
     return labels
 
 
-def coverage(qs, bookmarks, texts, labels, problems):
+def coverage(qs, bookmarks, texts, labels, problems, rows, mode):
     records = []
     starts = [i for i, b in enumerate(bookmarks) if b[0] == 2]
     expected = [heading(q["title"], 2)[1] for q in qs]
@@ -78,7 +78,10 @@ def coverage(qs, bookmarks, texts, labels, problems):
         cursor = 0
         for u in units(q):
             if u is not q:
-                marker = compact(u["label"])
+                marker = u["label"]
+                if mode == "detail":
+                    marker = u.get("detail_label", marker).strip() or rows[u["id"]]["anchor"]
+                marker = compact(marker)
                 found = segment.find(marker, cursor)
                 if found < 0 or segment.count(marker) != 1:
                     problems.append("小问缺失、重复或错序 " + u["id"])
@@ -199,7 +202,7 @@ def audit(folder, qs, rows, mode):
             for block in part["code"]:
                 if compact("".join(block)) not in full:
                     problems.append("代码字符需人工核对 " + block[0][:40])
-        records = coverage(qs, bookmarks, texts, labels, problems)
+        records = coverage(qs, bookmarks, texts, labels, problems, rows, mode)
         preview(doc, folder / "preview", selected)
     result = {"layout": layout, "coverage": records,
               "pages": pages, "bookmarks": bookmarks, "fonts": list(fonts.values()),

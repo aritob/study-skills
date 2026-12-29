@@ -181,6 +181,9 @@ def chapter_tex(path, output, chapter, data, compact=False):
                     data["chapter_number"] = int(numbered[1] or numbered[2])
             if level == 2 and data["per_page"] and len(data["headings"]) > 1:
                 result.append(r"\clearpage")
+            elif level == 2 and data["detail"] and len(data["headings"]) > 1:
+                # Keep the new question with the beginning of its solution.
+                result.append(r"\par\ifdim\dimexpr\pagegoal-\pagetotal\relax<7\baselineskip\newpage\fi")
             command = ("section", "subsection", "subsubsection")[level - 1]
             result.append(r"\phantomsection" + "\\" + command + "*{" + title + "}")
             if level < 3:
@@ -188,6 +191,10 @@ def chapter_tex(path, output, chapter, data, compact=False):
                     data.setdefault("math_headings", []).append(len(data["headings"]))
                 data["headings"].append(label)
                 result.append(r"\addcontentsline{toc}{" + command + "}{" + title + "}")
+        elif data["detail"] and line == "**解**":
+            result.append(r"\par\noindent\textbf{解}\nopagebreak\par\nopagebreak")
+        elif data["detail"] and line.startswith("参考　"):
+            result.append(r"\nopagebreak\par{\small " + inline(line) + r"\par}")
         elif line.startswith("@part "):
             result.append(r"\partlabel{" + plain(line[6:]) + "}")
         elif line.startswith(FENCE) or line == "$$":
@@ -272,8 +279,13 @@ def build(args, mode, questions, answers):
         if args.engine == "text":
             continue
         data = {"base": args.answers.resolve().parent, "assets": {}, "height": args.figure_height,
-                "per_page": args.question_pages, "headings": [], "figures": [], "code": []}
+                "detail": mode == "detail", "per_page": args.question_pages, "headings": [], "figures": [], "code": []}
         content = chapter_tex(path, output, index, data, args.layout == "compact")
+        if mode == "detail":
+            content = (r"\setlength{\parskip}{.12em}\linespread{1.2}\selectfont"
+                       r"\setlength{\abovedisplayskip}{5pt plus 2pt minus 2pt}"
+                       r"\setlength{\belowdisplayskip}{5pt plus 2pt minus 2pt}"
+                       r"\setlength{\belowdisplayshortskip}{4pt}" + "\n" + content)
         del data["base"]
         name = f"part-{index}.tex"
         (output / name).write_text(content, encoding="utf-8")
