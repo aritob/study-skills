@@ -5,8 +5,8 @@
 ## 盘点与分批读取
 
 ~~~text
-python SKILL/scripts/inventory.py --out work/sources slides.pptx book.pdf
-python SKILL/scripts/inventory.py --out work/selection --pages 10-15 book.pdf
+python SKILL/scripts/inventory.py --out _work/course-notes/sources slides.pptx book.pdf
+python SKILL/scripts/inventory.py --out _work/course-notes/selection --pages 10-15 book.pdf
 ~~~
 
 传入明确的文件列表，允许完整路径和同名文件。输出目录按文件顺序编号，索引记录原路径、页数、提取状态。PPTX 按演示顺序保存单页文字、表格、备注、公式线性文本和原图，标出小结候选及末尾页，人工检查续页。阅览原页确认公式、图层、不可读对象以及图像筛选结果。PDF 默认取书签与前 12 页，--pages 以文件页码选取闭区间。每页有原文和灰度预览，扫描页需另行 OCR。其他格式用可用的只读工具分段提取，保留定位信息。
@@ -16,8 +16,8 @@ python SKILL/scripts/inventory.py --out work/selection --pages 10-15 book.pdf
 PDF 直接用盘点结果。PPTX 中由线条、标签、图形或多张图片组成的图，用 PowerPoint 或 LibreOffice 按原顺序导出一页一张的 PDF。检查隐藏页、动画和分页，逐页比对标题。脚本检查页数，顺序由人工确认。
 
 ~~~text
-python SKILL/scripts/inventory.py --out work/slides --rendered-pdf slides.pdf slides.pptx
-python SKILL/scripts/crop.py work/slides/index.json --source 1 --page 12 --box 80 140 850 530 --out work/figures/curve.png
+python SKILL/scripts/inventory.py --out _work/course-notes/slides --rendered-pdf slides.pdf slides.pptx
+python SKILL/scripts/crop.py _work/course-notes/slides/index.json --source 1 --page 12 --box 80 140 850 530 --out _work/course-notes/chapters/figures/curve.png
 ~~~
 
 在索引对应的预览 PNG 上按原尺寸读取左、上、右、下四个像素坐标，原点在左上角。资料编号从 1 起，页码用文件页码。脚本从原 PDF 按裁剪框高分辨率渲染，输出新 PNG。图题仍引用原课件及页码。检查裁剪前后坐标轴、单位、图例、标注和箭头，留出边缘。灰度后若曲线难以区分，优先单图排版并在正文注明曲线对应关系。
@@ -40,7 +40,7 @@ python SKILL/scripts/crop.py work/slides/index.json --source 1 --page 12 --box 8
 
 ## 章节稿格式
 
-每个 UTF-8 文件对应一章，按命令行顺序合并。标题内手写编号，# 和 ## 入目录，### 为主题或小结。三级标题及正文均支持行内数学 $...$。例如 ## 2.1 $V_{TH}$ 计算，正文标题和目录排版为带下标的公式，书签及 manifest.json 的 headings 使用纯文本 2.1 V_TH 计算。math_headings 记录本章含公式的目录条目下标，从 0 起。
+每个 UTF-8 文件对应一章，按命令行顺序合并。标题内手写编号，# 和 ## 生成两级书签，### 为主题或小结。三级标题及正文均支持行内数学 $...$。例如 ## 2.1 $V_{TH}$ 计算，正文标题和可选目录排版为带下标的公式，书签及 manifest.json 的 headings 使用纯文本 2.1 V_TH 计算。math_headings 记录本章含公式的目录条目下标，从 0 起。
 
 每行一个段落。正文及表格单元格用 **加粗** 标记重点，可包含完整行内公式，如 **条件 $n>0$**。字面美元符号写 \$，字面星号写 \*。纯文本自动转义，公式内部按 LaTeX 处理。独立公式用各占一行的 $$ 包围，内为 aligned 数学内容，长式按 & 和 \\ 分行。只传入核实过的数学表达式，不直接编译提取出的原始文本。表格以竖线分栏，单元格中的竖线写 \|。代码用三反引号围起，保留空格，制表符按四列展开。通常先把制表宽度核对为源语言要求。只支持下列简单语法，避免依赖完整 Markdown 的扩展。
 
@@ -73,12 +73,12 @@ def mean(values):
 ## 编译和自检
 
 ~~~text
-python SKILL/scripts/build.py --title "课程复习笔记" --out work/print chapter-a.md chapter-b.md
-python SKILL/scripts/check.py work/print --coverage work/coverage.json
+python SKILL/scripts/build.py --title "课程复习笔记" --out _work/course-notes/print _work/course-notes/chapters/chapter-a.md _work/course-notes/chapters/chapter-b.md
+python SKILL/scripts/check.py _work/course-notes/print --coverage _work/course-notes/coverage.json
 ~~~
 
-默认 `--layout toc`，首页有目录。紧凑版加 `--layout compact`，标题下直接排正文，按两级书签导航。紧凑版中以 `1. ` 或 `（1）` 起头的段落自动悬挂缩进，编号手写。旧稿自检可省略 `--coverage`。
+默认采用紧凑版 --layout compact，标题下直接排正文，按两级书签导航。仅在用户明确要求纸面目录时加 --layout toc。紧凑版中以 `1. ` 或 `（1）` 起头的段落自动悬挂缩进，编号手写。旧稿自检可省略 `--coverage`。
 
 每次使用专门的编译目录，输出 notes.tex、分章 TeX、灰度图片、清单、日志与 notes.pdf。默认优先 XeLaTeX，缺失时用 Tectonic。--engine tectonic --offline 只用现有缓存。--engine source 仅生成源文件。可用 --cjk、--latin、--mono 指定首选字体缺失时的本地替代字体名称。没有对应引擎时按用户偏好选择可用方案，先验证样页。
 
-自检输出 audit.json 和 preview/，异常时返回非零。检查报告、全页缩略图及代表性高清图。末页内容不足三成时查看警告，检查是否有表格尾行或孤行。确认后将 PDF 复制至指定交付名，保留可编辑源稿。
+自检输出 audit.json 和 preview/，异常时返回非零。检查报告、全页缩略图及代表性高清图。末页内容不足三成时查看警告，检查是否有表格尾行或孤行。完成目检后，在同一条自检命令末尾加 --publish "课程复习笔记.pdf"。检查通过后将 PDF 复制至指定路径，已有同名文件会被替换。工作目录内保留可编辑源稿和预览。

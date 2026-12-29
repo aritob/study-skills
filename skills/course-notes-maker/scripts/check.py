@@ -3,6 +3,8 @@ import argparse
 import json
 from pathlib import Path
 import re
+import shutil
+import tempfile
 import unicodedata
 
 from PIL import Image, ImageDraw
@@ -282,5 +284,17 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
     parser.add_argument("--coverage", type=Path, help="逐条核对表 JSON")
+    parser.add_argument("--publish", type=Path, help="自检通过后仅复制 PDF 到指定交付路径")
     args = parser.parse_args()
-    raise SystemExit(audit(args.folder, args.coverage))
+    if audit(args.folder, args.coverage):
+        raise SystemExit(1)
+    if args.publish:
+        target = args.publish
+        if target.suffix.lower() != ".pdf" or target.is_symlink():
+            parser.error("交付路径须为普通 PDF 文件")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=target.parent) as staging:
+            copy = Path(staging) / "notes.pdf"
+            shutil.copyfile(args.folder / "notes.pdf", copy)
+            copy.replace(target)
+        print("PDF:", target)

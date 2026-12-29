@@ -227,11 +227,14 @@ def compile_pdf(engine, output, offline):
         engine = "xelatex" if xelatex else "tectonic"
     if engine == "xelatex" and xelatex:
         cmd = [xelatex, "-interaction=nonstopmode", "-no-shell-escape", "-halt-on-error", "notes.tex"]
+        def references():
+            return [p.read_bytes() if p.exists() else b"" for p in
+                    (output / "notes.aux", output / "notes.toc", output / "notes.out")]
+
         for _ in range(4):
-            before = [p.read_bytes() if p.exists() else b"" for p in
-                      (output / "notes.aux", output / "notes.toc")]
+            before = references()
             subprocess.run(cmd, cwd=output, check=True)
-            if before == [(output / name).read_bytes() for name in ("notes.aux", "notes.toc")]:
+            if before == references():
                 break
         else:
             raise RuntimeError("目录或引用未收敛")
@@ -257,8 +260,8 @@ def main():
     parser.add_argument("chapters", type=Path, nargs="+")
     parser.add_argument("--title", required=True)
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--layout", choices=["toc", "compact"], default="toc",
-                        help="toc 首页目录，compact 首页正文和两级书签")
+    parser.add_argument("--layout", choices=["toc", "compact"], default="compact",
+                        help="默认 compact 首页正文和两级书签，toc 额外生成纸面目录")
     parser.add_argument("--engine", choices=["auto", "xelatex", "tectonic", "source"], default="auto")
     parser.add_argument("--offline", action="store_true")
     parser.add_argument("--cjk", default="FandolSong-Regular")
