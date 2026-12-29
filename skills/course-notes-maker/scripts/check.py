@@ -107,6 +107,49 @@ def section_pages(doc, bookmarks, labels):
     return sections
 
 
+def check_sources(path, rows, problems):
+    """Compare the pre-writing inventory with the decisions in the final draft."""
+    review = json.loads(path.read_text(encoding="utf-8-sig"))
+    if (not isinstance(review, dict) or not isinstance(review.get("scope"), str)
+            or not review["scope"].strip() or not isinstance(review.get("items"), list)):
+        raise ValueError("原件清单须包含复核范围 scope 和条目数组 items")
+    decisions = {}
+    for row in rows:
+        if "id" not in row:
+            continue
+        key = row["id"]
+        if not isinstance(key, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", key) or key in decisions:
+            raise ValueError(f"核对表编号无效或重复 {key}")
+        decisions[key] = row
+    seen = set()
+    for item in review["items"]:
+        if not isinstance(item, dict) or any(
+                not isinstance(item.get(k), str) or not item[k].strip()
+                for k in ("id", "kind", "source", "item", "section")):
+            raise ValueError("原件清单条目须有 id、kind、source、item、section")
+        key = item["id"]
+        kind = item["kind"]
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", key) or key in seen or kind not in ("example", "conflict"):
+            raise ValueError(f"原件清单编号重复或类别无效 {key}")
+        seen.add(key)
+        row = decisions.pop(key, None)
+        label = f"{key} {item['source']} {item['item']}"
+        if row is None:
+            problems.append(f"漏报{'例题' if kind == 'example' else '冲突'} {label}")
+            continue
+        if any(row[k] != item[k] for k in ("section", "source", "item")):
+            problems.append(f"原件清单与核对表不一致 {label}")
+        status = row["status"]
+        if kind == "conflict" and status not in ("corrected", "pending"):
+            problems.append(f"冲突须注明订正依据或待核对 {label}")
+        if kind == "example" and status == "corrected":
+            problems.append(f"例题订正须单列冲突记录 {label}")
+        item.update(status=status, note=row.get("note", ""), pages=row["pages"])
+    for key in decisions:
+        problems.append(f"核对表编号未在原件清单登记 {key}")
+    return review
+
+
 def check_coverage(path, sections, problems):
     rows = json.loads(path.read_text(encoding="utf-8-sig"))
     if not isinstance(rows, list) or not rows:
@@ -119,15 +162,17 @@ def check_coverage(path, sections, problems):
             raise ValueError(f"核对表第 {index} 项缺少节标题、来源、考点或状态")
         section = row["section"]
         status = row["status"]
-        if status not in ("verified", "pending", "excluded"):
+        if status not in ("verified", "pending", "excluded", "corrected", "skipped"):
             raise ValueError(f"核对表第 {index} 项状态无效")
+        if status in ("corrected", "skipped") and "id" not in row:
+            raise ValueError(f"核对表第 {index} 项缺少原件编号")
         if status != "verified" and (not isinstance(row.get("note"), str) or not row["note"].strip()):
-            raise ValueError(f"核对表第 {index} 项缺少疑点或排除依据")
+            raise ValueError(f"核对表第 {index} 项缺少处理依据")
         row["pages"] = []
         if section not in sections:
             problems.append(f"核对表第 {index} 项找不到节标题 {section}")
             continue
-        if status == "excluded":
+        if status in ("excluded", "skipped"):
             continue
         found.add(section)
         if not isinstance(row.get("anchor"), str) or not compact(row["anchor"]):
@@ -140,22 +185,38 @@ def check_coverage(path, sections, problems):
             reason = "缺失" if pos < 0 else "重复"
             problems.append(f"核对表第 {index} 项定位{reason} {section} {row['item']} {row['anchor']}")
             continue
-        if status == "pending" and "待核对" not in text:
+        if status == "pending" and "id" not in row and "待核对" not in text:
             problems.append(f"核对表第 {index} 项缺少待核对标记 {section} {row['item']}")
+        marker = {"corrected": "订正", "pending": "待核对"}.get(status)
+        if marker and "id" in row and compact(f"[{marker} {row['id']}]") not in anchor:
+            problems.append(f"核对表第 {index} 项定位短语须包含 [{marker} {row['id']}]")
         offset = 0
         for number, part in pages.items():
             if offset < pos + len(anchor) and offset + len(part) > pos:
                 row["pages"].append(number)
             offset += len(part)
+    markers = set()
     for section, pages in sections.items():
         if section not in found:
             problems.append(f"缺少核对记录 {section}")
-        if "本节小结核对要点" not in "".join(pages.values()):
+        body = "".join(pages.values())
+        for marker, key in re.findall(r"\[(订正|待核对)([A-Za-z0-9_-]+)\]", body):
+            marker_key = (section, marker, key)
+            if marker_key in markers:
+                problems.append(f"正文标记重复 {section} {marker} {key}")
+            markers.add(marker_key)
+        if "本节小结核对要点" not in body:
             problems.append(f"缺少节末小结 {section}")
+    for row in rows:
+        if "id" in row and row["status"] in ("corrected", "pending"):
+            marker = "订正" if row["status"] == "corrected" else "待核对"
+            markers.discard((row["section"], marker, compact(str(row["id"]))))
+    for section, marker, key in sorted(markers):
+        problems.append(f"正文标记未登记 {section} {marker} {key}")
     return rows
 
 
-def audit(folder, coverage=None):
+def audit(folder, coverage=None, sources=None):
     data = json.loads((folder / "manifest.json").read_text(encoding="utf8"))
     layout = data.get("layout", "toc")
     log = (folder / "notes.log").read_text(encoding="utf8", errors="replace")
@@ -261,20 +322,34 @@ def audit(folder, coverage=None):
                 if compact("".join(block)) not in full:
                     problems.append("代码字符需人工核对 " + block[0][:40])
         records = []
+        review = None
         if coverage:
             try:
                 sections = section_pages(doc, bookmarks, labels)
                 records = check_coverage(coverage, sections, problems)
+                if sources:
+                    review = check_sources(sources, records, problems)
+                elif any("id" in row for row in records):
+                    problems.append("带编号的核对记录需要原件清单")
+                else:
+                    warnings.append("未提供原件清单，未检查课件冲突与例题漏项")
             except (ValueError, OSError) as error:
                 problems.append(f"核对表异常 {error}")
         preview(doc, folder / "preview", selected)
-    result = {"layout": layout, "coverage": records,
+    result = {"layout": layout, "coverage": records, "source_review": review,
               "pages": pages, "bookmarks": bookmarks, "fonts": list(fonts.values()),
               "figures_per_chapter": [len(c["figures"]) for c in data["chapters"]],
               "summary_count": full.count("本节小结核对要点"), "pending": full.count("待核对"),
               "warnings": warnings, "problems": list(dict.fromkeys(problems))}
     (folder / "audit.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf8")
     print("Pages:", len(pages), "Images:", len(captions), "Warnings:", len(warnings))
+    if review:
+        print("原件复核范围", review["scope"])
+        for item in review["items"]:
+            if item.get("status") and item["status"] != "verified":
+                print(item["status"], item["id"], item["source"], item["item"], item["note"])
+    elif coverage:
+        print("未完成原件清单比对")
     for message in result["problems"]:
         print(message)
     return bool(problems)
@@ -284,9 +359,18 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
     parser.add_argument("--coverage", type=Path, help="逐条核对表 JSON")
+    parser.add_argument("--sources", type=Path, help="写作前独立登记的例题与冲突清单")
     parser.add_argument("--publish", type=Path, help="自检通过后仅复制 PDF 到指定交付路径")
     args = parser.parse_args()
-    if audit(args.folder, args.coverage):
+    if args.coverage and not args.sources:
+        sibling = args.coverage.with_name("review.json")
+        if sibling.is_file():
+            args.sources = sibling
+    if args.sources and not args.coverage:
+        parser.error("--sources 需要同时指定 --coverage")
+    if args.publish and not args.sources:
+        parser.error("发布前请提供 --coverage 和原件清单 --sources，旧稿可先单独自检")
+    if audit(args.folder, args.coverage, args.sources):
         raise SystemExit(1)
     if args.publish:
         target = args.publish

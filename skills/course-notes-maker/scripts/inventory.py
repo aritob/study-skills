@@ -73,6 +73,12 @@ def content(node):
     return "\n".join(blocks)
 
 
+def example_flags(text):
+    pattern = (r"例\s*(?:题|子|\d)|练\s*习|习\s*题|分\s*别\s*求\s*解|"
+               r"求\s*[:：]|求\s*(?:出|最|证)|\bexamples?\b")
+    return ["例题候选"] if re.search(pattern, text, re.I) else []
+
+
 def slides(path, output):
     with ZipFile(path) as archive:
         name = "ppt/presentation.xml"
@@ -100,7 +106,7 @@ def slides(path, output):
                 image = sha256(raw).hexdigest() + Path(target).suffix.lower()
                 (images / image).write_bytes(raw)
                 pics.append(image)
-            flags = []
+            flags = example_flags(text)
             if re.search(r"小\s*结|总结|回顾|要点|summary|recap|takeaways", text, re.I):
                 flags.append("小结候选")
             if number > len(ordered) - 3:
@@ -141,7 +147,8 @@ def pdf(path, output, interval):
             (output / (name + ".txt")).write_text(text, encoding="utf-8")
             preview(page, output / (name + ".png"))
             pages.append({"page": number, "label": page.get_label(), "text": name + ".txt",
-                          "preview": name + ".png", "review_scan": len(text.strip()) < 40})
+                          "preview": name + ".png", "flags": example_flags(text),
+                          "review_scan": len(text.strip()) < 40})
         return {"total": len(doc), "bookmarks": doc.get_toc(), "pages": pages}
 
 
