@@ -40,15 +40,17 @@ def inline(text):
     return render_inline(split_math(text))
 
 
-def render_inline(parts, *, chapter_title=False):
+def render_inline(parts, *, math_scale=None):
     # Pair markers only in prose, allowing an entire formula inside a bold span.
     tokens = []
     markers = []
     for i, part in enumerate(parts):
         if i % 2:
             formula = r"\(" + part + r"\)"
-            # The offline bundle may lack the larger math fonts used by \large.
-            tokens.append(r"{\normalsize " + formula + "}" if chapter_title else formula)
+            # Use cached body math fonts at the requested heading size.
+            if math_scale:
+                formula = r"\scalebox{" + math_scale + r"}{\normalsize " + formula + "}"
+            tokens.append(formula)
             continue
         for segment in re.split(r"((?<!\\)\*\*)", part):
             if segment == "**":
@@ -64,10 +66,16 @@ def heading(text, level):
     label = "".join(prose(s) if i % 2 == 0 else
                     re.sub(r"([_^])\{([^{}]+)\}", r"\1\2", s)
                     for i, s in enumerate(parts))
-    if len(parts) == 1:
-        return plain(label), label, False
-    rendered = render_inline(parts, chapter_title=level == 1)
-    return r"\texorpdfstring{" + rendered + "}{" + plain(label) + "}", label, True
+    scale = "1.333333" if level == 1 else "1.142857"
+    rendered = render_inline(parts, math_scale=scale)
+    prefix = re.match(r"^(第\d+[章题]|\d+(?:\.\d+)+|[（(]\d+[）)])(?: |$)", text)
+    if prefix:
+        number = prefix[1]
+        printed = plain(number)
+        if number.startswith("第"):
+            printed = r"\mbox{第}\mbox{" + number[1:-1] + r"}\mbox{" + number[-1] + "}"
+        rendered = printed + (r"\ " if prefix[0].endswith(" ") else "") + rendered[prefix.end():]
+    return r"\texorpdfstring{" + rendered + "}{" + plain(label) + "}", label, len(parts) > 1
 
 
 def paragraph(line, compact):
@@ -139,7 +147,8 @@ def figures(lines, folder, output, chapter, data):
             base.paste(im, mask=im.getchannel("A"))
             base.convert("L").save(output / name)
             wide = im.width / im.height >= 3.15 or directive == "@single"
-        label = f"图 {data.get('chapter_number', chapter)}-{number} {caption}（来源：{source}）"
+        label = f"图 {data.get('chapter_number', chapter)}-{number} {caption}"
+        data.setdefault("figure_sources", []).append(source)
         data["figures"].append(label)
         if groups and len(groups[-1]) == 1 and not groups[-1][0][2] and not wide:
             groups[-1].append((name, label, wide))
@@ -182,8 +191,10 @@ def chapter_tex(path, output, chapter, data, compact=False):
             if level == 2 and data["per_page"] and len(data["headings"]) > 1:
                 result.append(r"\clearpage")
             elif level == 2 and data["detail"] and len(data["headings"]) > 1:
-                # Keep the new question with the beginning of its solution.
-                result.append(r"\par\ifdim\dimexpr\pagegoal-\pagetotal\relax<7\baselineskip\newpage\fi")
+                # Let TeX prefer a break before a question if fewer than six lines fit.
+                result.append(r"\par\vskip0pt plus 6\baselineskip\penalty-100"
+                              r"\vskip0pt plus -6\baselineskip\vskip6\baselineskip"
+                              r"\penalty9999\vskip-6\baselineskip\vskip0pt")
             command = ("section", "subsection", "subsubsection")[level - 1]
             result.append(r"\phantomsection" + "\\" + command + "*{" + title + "}")
             if level < 3:
@@ -196,7 +207,9 @@ def chapter_tex(path, output, chapter, data, compact=False):
         elif data["detail"] and line.startswith("参考　"):
             result.append(r"\nopagebreak\par{\small " + inline(line) + r"\par}")
         elif line.startswith("@part "):
-            result.append(r"\partlabel{" + plain(line[6:]) + "}")
+            part, _, _ = heading(line[6:], 3)
+            data.setdefault("parts", []).append(line[6:])
+            result.append(r"\partlabel{" + part + "}")
         elif line.startswith(FENCE) or line == "$$":
             code = line.startswith(FENCE)
             end = FENCE if code else "$$"
@@ -282,7 +295,8 @@ def build(args, mode, questions, answers):
                 "detail": mode == "detail", "per_page": args.question_pages, "headings": [], "figures": [], "code": []}
         content = chapter_tex(path, output, index, data, args.layout == "compact")
         if mode == "detail":
-            content = (r"\setlength{\parskip}{.12em}\linespread{1.2}\selectfont"
+            # Leave room for multiline derivations without changing the body size or paragraph gap.
+            content = (r"\linespread{1.2}\selectfont"
                        r"\setlength{\abovedisplayskip}{5pt plus 2pt minus 2pt}"
                        r"\setlength{\belowdisplayskip}{5pt plus 2pt minus 2pt}"
                        r"\setlength{\belowdisplayshortskip}{4pt}" + "\n" + content)

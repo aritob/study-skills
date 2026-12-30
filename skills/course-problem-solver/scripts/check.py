@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import re
 import unicodedata
-from verify import validated, render, digest, units
+from verify import numbered_title, validated, render, digest, units
 from build import heading
 
 from PIL import Image, ImageDraw
@@ -61,7 +61,7 @@ def compact_headings(doc, entries, math_indices):
 def coverage(qs, bookmarks, texts, labels, problems, rows, mode):
     records = []
     starts = [i for i, b in enumerate(bookmarks) if b[0] == 2]
-    expected = [heading(q["title"], 2)[1] for q in qs]
+    expected = [heading(numbered_title(q["title"]), 2)[1] for q in qs]
     if [bookmarks[i][1] for i in starts] != expected:
         problems.append("题号数量、标题或顺序与原清单不符")
     offset = 0
@@ -81,7 +81,7 @@ def coverage(qs, bookmarks, texts, labels, problems, rows, mode):
                 marker = u["label"]
                 if mode == "detail":
                     marker = u.get("detail_label", marker).strip() or rows[u["id"]]["anchor"]
-                marker = compact(marker)
+                marker = compact(numbered_title(marker))
                 found = segment.find(marker, cursor)
                 if found < 0 or segment.count(marker) != 1:
                     problems.append("小问缺失、重复或错序 " + u["id"])
@@ -120,6 +120,7 @@ def audit(folder, qs, rows, mode):
     fonts = {}
     pages = []
     selected = set()
+    sized = {16: [], 14: [], 12: [], 10.5: []}
     with fitz.open(folder / "solutions.pdf") as doc:
         entries = doc.get_toc(simple=False)
         bookmarks = [entry[:3] for entry in entries]
@@ -177,6 +178,9 @@ def audit(folder, qs, rows, mode):
             for block in blocks:
                 for line in block.get("lines", []):
                     for span in line["spans"]:
+                        size = round(span["size"] * 2) / 2
+                        if size in sized:
+                            sized[size].append(compact(span["text"]))
                         rgb = span["color"].to_bytes(3, "big")
                         if max(rgb) != min(rgb):
                             problems.append(f"第 {n} 页有彩色文字")
@@ -190,6 +194,22 @@ def audit(folder, qs, rows, mode):
                     if color and max(color) - min(color) > .01:
                         problems.append(f"第 {n} 页有彩色线条或底纹")
             pages.append({"page": n, "footer": footer, "images": len(images)})
+        runs = {size: "".join(words) for size, words in sized.items()}
+        if compact(data["title"]) not in runs[16]:
+            problems.append("首页标题未使用三号字")
+        for i, (level, title, _) in enumerate(bookmarks):
+            # For formula headings check the prose prefix; scripts and radicals vary in size.
+            size = 14 if level == 1 else 12
+            prefix = re.match(r"^(第\d+[章题]|\d+(?:\.\d+)+) ", title)
+            probe = title if i not in math_indices else (prefix[1] if prefix else "")
+            if probe and compact(probe) not in runs[size]:
+                problems.append(f"标题字号异常 {title} 应为 {size} 磅")
+        for part in data["chapters"]:
+            for name in part.get("parts", []):
+                if "$" not in name and compact(name) not in runs[12]:
+                    problems.append(f"小问标题字号异常 {name}")
+        if not runs[10.5]:
+            warnings.append("未检测到五号正文，请复核字体")
         if compact(data["title"]) not in texts[0]:
             problems.append("首页缺标题")
         if sum(page["images"] for page in pages) != len(captions):
@@ -204,7 +224,7 @@ def audit(folder, qs, rows, mode):
                     problems.append("代码字符需人工核对 " + block[0][:40])
         records = coverage(qs, bookmarks, texts, labels, problems, rows, mode)
         preview(doc, folder / "preview", selected)
-    result = {"layout": layout, "coverage": records,
+    result = {"layout": layout, "font_sizes_pt": [k for k, v in sized.items() if v], "coverage": records,
               "pages": pages, "bookmarks": bookmarks, "fonts": list(fonts.values()),
               "figures_per_chapter": [len(c["figures"]) for c in data["chapters"]],
               "questions": len(qs), "units": len(records), "pending": full.count("待核对"),

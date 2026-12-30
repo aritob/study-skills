@@ -41,7 +41,7 @@ def load(index, answers):
     titles = set()
     for q in qs:
         require(q, "id", "group", "title", "source", "basis")
-        title = (q["group"], q["title"])
+        title = (chapter_title(q["group"]), numbered_title(q["title"]))
         if title in titles:
             raise ValueError("组内题目标题重复 " + q["title"])
         titles.add(title)
@@ -143,6 +143,39 @@ def detail_text(row):
     return re.sub(r"\[\[(\w+)\]\]", substitute, body)
 
 
+def chapter_title(text):
+    """Normalize explicit chapter numbers only. A paper or topic can be unnumbered."""
+    m = re.fullmatch(r"第\s*(\d+|[零〇一二三四五六七八九十百两]+)\s*章[\s:：、]*(.*)", text.strip())
+    if not m:
+        return text.strip()
+    digits = "零一二三四五六七八九"
+    raw = m[1].replace("〇", "零").replace("两", "二")
+    if raw.isdecimal():
+        number = int(raw)
+    elif "百" not in raw and "十" not in raw:
+        number = int("".join(str(digits.index(c)) for c in raw))
+    else:
+        number = current = 0
+        for c in raw:
+            if c in digits:
+                current = digits.index(c)
+            else:
+                number += (current or 1) * (100 if c == "百" else 10)
+                current = 0
+        number += current
+    return f"第{number}章 {m[2]}".rstrip()
+
+
+def numbered_title(text):
+    """Retain original question and part IDs, including leading zeros."""
+    text = text.strip()
+    m = re.fullmatch(r"(第\s*\d+\s*题|[（(]\d+[）)]|\d+(?:[.．]\d+)+)\s*(.*)", text)
+    if not m:
+        return text
+    prefix = re.sub(r"\s+", "", m[1]).replace("．", ".")
+    return (prefix + " " + m[2]).rstrip()
+
+
 def detail_solution(q, rows):
     lines = ["**解**"]
     comparisons = []
@@ -151,13 +184,14 @@ def detail_solution(q, rows):
         if u is not q:
             label = u.get("detail_label", u["label"]).strip()
             if label:
-                lines.append("@part " + label)
+                lines.append("@part " + numbered_title(label))
         lines.append(detail_text(row))
         if row.get("comparison"):
             comparisons.append((u["label"] + "　" if u is not q else "") + row["comparison"])
     if comparisons:
         lines.append("参考答案核对　" + "\n".join(comparisons))
-    lines.append("参考　" + q["basis"])
+    if q.get("show_basis", True):
+        lines.append("参考　" + q["basis"])
     return lines
 
 
@@ -165,11 +199,12 @@ def render(qs, rows, mode):
     chapters = []
     last = None
     for q in qs:
-        if q["group"] != last:
-            last = q["group"]
+        group = chapter_title(q["group"])
+        if group != last:
+            last = group
             chapters.append(["# " + last])
         lines = chapters[-1]
-        lines.append("## " + q["title"])
+        lines.append("## " + numbered_title(q["title"]))
         if q.get("given"):
             lines.append(q["given"])
         if mode == "detail":
@@ -178,7 +213,7 @@ def render(qs, rows, mode):
         for u in units(q):
             row = rows[u["id"]]
             if u is not q:
-                lines.append("@part " + u["label"])
+                lines.append("@part " + numbered_title(u["label"]))
             if row.get("join"):
                 lines.append(joined(row))
             else:

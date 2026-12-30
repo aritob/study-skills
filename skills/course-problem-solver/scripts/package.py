@@ -22,7 +22,7 @@ def figure_path(name):
     return path if path.parts[0] == "figures" else Path("figures") / path
 
 
-def markdown(body):
+def markdown(body, captions):
     result = []
     code = math = False
     for line in body.splitlines():
@@ -36,7 +36,7 @@ def markdown(body):
                 line = "### " + line[6:]
             elif line.startswith(("@fig|", "@single|")):
                 _, path, caption, source = (v.strip() for v in line.split("|", 3))
-                line = f"![{caption}](<{figure_path(path).as_posix()}>)\n\n{caption}（{source}）\n"
+                line = f"![{caption}](<{figure_path(path).as_posix()}>)\n\n{next(captions)}\n"
         result.append(line)
     return "\n".join(result)
 
@@ -87,7 +87,8 @@ def main():
                         raise ValueError(f"配图重名 {name}")
                     target.parent.mkdir(parents=True, exist_ok=True)
                     target.write_bytes(source.read_bytes())
-            (stage / (title + ".md")).write_text(markdown("\n".join(body)), encoding="utf8")
+            captions = (cap for part in manifest["chapters"] for cap in part["figures"])
+            (stage / (title + ".md")).write_text(markdown("\n".join(body), captions), encoding="utf8")
             (stage / (title + ".pdf")).write_bytes((folder / "solutions.pdf").read_bytes())
             for name in manifest["files"]:
                 if Path(name).suffix in (".tex", ".png", ".md"):

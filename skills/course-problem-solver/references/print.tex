@@ -5,9 +5,9 @@
 \IfFontExistsTF{Cambria}{\setmainfont{Cambria}}{\setmainfont{@@LATIN@@}}
 \IfFontExistsTF{SimSun}{\setCJKmainfont[AutoFakeBold=2]{SimSun}\setCJKmonofont{SimSun}}{\setCJKmainfont[AutoFakeBold=2]{@@CJK@@}\setCJKmonofont{@@CJK@@}}
 \IfFontExistsTF{Consolas}{\setmonofont{Consolas}}{\setmonofont{@@MONO@@}}
-\ctexset{section={format=\large\bfseries,beforeskip=1.1ex,afterskip=.65ex},
-  subsection={format=\normalsize\bfseries,beforeskip=.9ex,afterskip=.4ex},
-  subsubsection={format=\normalsize\bfseries,beforeskip=.7ex,afterskip=.3ex}}
+\ctexset{section={format=\zihao{4}\bfseries,beforeskip=1.1ex,afterskip=.65ex},
+  subsection={format=\zihao{-4}\bfseries,beforeskip=.9ex,afterskip=.4ex},
+  subsubsection={format=\zihao{-4}\bfseries,beforeskip=.7ex,afterskip=.3ex}}
 \setlength{\parindent}{0pt}
 \setlength{\parskip}{.19em}
 \setlength{\emergencystretch}{2em}
@@ -23,10 +23,10 @@
 \newcommand{\codebegin}{\par\begingroup\small\ttfamily\raggedright
   \setlength{\parskip}{0pt}\settowidth{\codeunit}{0}\hyphenpenalty=10000}
 \newcommand{\codeend}{\par\endgroup}
-\newcommand{\partlabel}[1]{\par\noindent\textbf{#1}\nopagebreak\par\nopagebreak}
+\newcommand{\partlabel}[1]{\par\addvspace{.7ex}\noindent{\zihao{-4}\bfseries #1\par}\nopagebreak\vspace{.3ex}\nopagebreak}
 \begin{document}
 \begin{center}
-{\zihao{2}\bfseries @@TITLE@@}
+{\zihao{3}\bfseries @@TITLE@@}
 \end{center}
 \vspace{4pt}
 @@CHAPTERS@@
