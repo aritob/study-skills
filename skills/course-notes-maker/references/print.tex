@@ -5,9 +5,9 @@
 \IfFontExistsTF{Cambria}{\setmainfont{Cambria}}{\setmainfont{@@LATIN@@}}
 \IfFontExistsTF{SimSun}{\setCJKmainfont[AutoFakeBold=2]{SimSun}\setCJKmonofont{SimSun}}{\setCJKmainfont[AutoFakeBold=2]{@@CJK@@}\setCJKmonofont{@@CJK@@}}
 \IfFontExistsTF{Consolas}{\setmonofont{Consolas}}{\setmonofont{@@MONO@@}}
-\ctexset{section={format=\large\bfseries,beforeskip=1.1ex,afterskip=.65ex},
-  subsection={format=\normalsize\bfseries,beforeskip=.9ex,afterskip=.4ex},
-  subsubsection={format=\normalsize\bfseries,beforeskip=.7ex,afterskip=.3ex},
+\ctexset{section={format=\zihao{4}\bfseries,beforeskip=1.1ex,afterskip=.65ex},
+  subsection={format=\zihao{-4}\bfseries,beforeskip=.9ex,afterskip=.4ex},
+  subsubsection={format=\zihao{-4}\bfseries,beforeskip=.7ex,afterskip=.3ex},
   contentsname=目录}
 \setlength{\parindent}{0pt}
 \setlength{\parskip}{.19em}
@@ -26,7 +26,7 @@
 \newcommand{\codeend}{\par\endgroup}
 \begin{document}
 \begin{center}
-{\zihao{2}\bfseries @@TITLE@@}
+{\zihao{3}\bfseries @@TITLE@@}
 \end{center}
 @@OPENING@@
 @@CHAPTERS@@

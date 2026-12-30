@@ -261,6 +261,12 @@ def audit(folder, coverage=None, sources=None):
                 problems.append(f"第 {n} 页页脚异常 {footer}")
             body = page.get_text(clip=fitz.Rect(0, 0, rect.width, rect.height - 36))
             texts.append(compact(body))
+            citation = re.search(
+                r"(?:出自|摘自|引自|对应|来源[:：])(?:教材|课件|讲义|PPT)|"
+                r"(?:教材|课件|讲义|PPT)第?\d+(?:[-–—、,]\d+)*页|[（(]来源[:：]",
+                texts[-1], re.I)
+            if citation:
+                problems.append(f"第 {n} 页疑似保留出处，请核对并改写：{citation[0]}")
             if "\ufffd" in body:
                 problems.append(f"第 {n} 页有替换字符")
             blocks = page.get_text("dict")["blocks"]

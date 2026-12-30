@@ -39,15 +39,17 @@ def inline(text):
     return render_inline(split_math(text))
 
 
-def render_inline(parts, *, chapter_title=False):
+def render_inline(parts, *, math_scale=None):
     # Pair markers only in prose, allowing an entire formula inside a bold span.
     tokens = []
     markers = []
     for i, part in enumerate(parts):
         if i % 2:
             formula = r"\(" + part + r"\)"
-            # The offline bundle may lack the larger math fonts used by \large.
-            tokens.append(r"{\normalsize " + formula + "}" if chapter_title else formula)
+            # Use cached body math fonts at the requested heading size.
+            if math_scale:
+                formula = r"\scalebox{" + math_scale + r"}{\normalsize " + formula + "}"
+            tokens.append(formula)
             continue
         for segment in re.split(r"((?<!\\)\*\*)", part):
             if segment == "**":
@@ -58,15 +60,51 @@ def render_inline(parts, *, chapter_title=False):
     return "".join(tokens)
 
 
-def heading(text, level):
+def numbered_heading(text, level, numbers, chapter):
+    """Keep explicit course numbers, filling in omitted levels in document order."""
+    if level == 1:
+        if numbers:
+            raise ValueError("每个文件只能有一个章标题")
+        match = re.match(r"第\s*(\d+)\s*章|(\d+)(?:[.．]\d+)*(?=\s)", text)
+        if not match and re.match(r"第\s*[零〇一二三四五六七八九十百两]+\s*章", text):
+            raise ValueError(f"请把章号改为阿拉伯数字：{text}")
+        number = int(match[1] or match[2]) if match else chapter
+        prefix = f"第{number}章"
+    else:
+        if len(numbers) < level - 1:
+            raise ValueError(f"标题缺少上级：{text}")
+        match = re.match(r"\d+(?:[.．]\d+)+(?![\d.．])", text)
+        if match:
+            parts = [int(n) for n in re.split(r"[.．]", match[0])]
+            if parts[:-1] != numbers[:level - 1]:
+                raise ValueError(f"编号与标题层级或上级不符：{text}")
+            number = parts[-1]
+        else:
+            number = numbers[level - 1] + 1 if len(numbers) >= level else 1
+        if len(numbers) >= level and number <= numbers[level - 1]:
+            raise ValueError(f"标题编号重复或倒序：{text}")
+        prefix = ".".join(map(str, numbers[:level - 1] + [number]))
+    numbers[level - 1:] = [number]
+    if match:
+        text = text[match.end():].lstrip(" \t　:：、").strip()
+    if not text:
+        raise ValueError(f"{prefix} 缺少标题名称")
+    return prefix, text
+
+
+def heading(prefix, text):
     parts = split_math(text)
     label = "".join(prose(s) if i % 2 == 0 else
                     re.sub(r"([_^])\{([^{}]+)\}", r"\1\2", s)
                     for i, s in enumerate(parts))
-    if len(parts) == 1:
-        return plain(label), label, False
-    rendered = render_inline(parts, chapter_title=level == 1)
-    return r"\texorpdfstring{" + rendered + "}{" + plain(label) + "}", label, True
+    label = prefix + " " + label
+    # XeCJK can discard a literal space between two Chinese characters.
+    printed = prefix
+    if prefix.startswith("第"):
+        printed = r"\mbox{第}\mbox{" + prefix[1:-1] + r"}\mbox{章}"
+    scale = "1.333333" if prefix.startswith("第") else "1.142857"
+    rendered = printed + r"\ " + render_inline(parts, math_scale=scale)
+    return r"\texorpdfstring{" + rendered + "}{" + plain(label) + "}", label, len(parts) > 1
 
 
 def paragraph(line, compact):
@@ -137,8 +175,9 @@ def figures(lines, folder, output, chapter, data):
             base.paste(im, mask=im.getchannel("A"))
             base.convert("L").save(output / name)
             wide = im.width / im.height >= 3.15 or directive == "@single"
-        label = f"图 {data.get('chapter_number', chapter)}-{number} {caption}（来源：{source}）"
+        label = f"图 {data.get('chapter_number', chapter)}-{number} {caption}"
         data["figures"].append(label)
+        data.setdefault("figure_sources", []).append(source)
         if groups and len(groups[-1]) == 1 and not groups[-1][0][2] and not wide:
             groups[-1].append((name, label, wide))
         else:
@@ -162,6 +201,7 @@ def chapter_tex(path, output, chapter, data, compact=False):
     if not next((s for s in lines if s.strip()), "").startswith("# "):
         raise ValueError(f"{path} 须以章标题开头")
     result = []
+    numbers = []
     i = 0
     while i < len(lines):
         line = lines[i].strip()
@@ -171,12 +211,9 @@ def chapter_tex(path, output, chapter, data, compact=False):
         match = re.fullmatch(r"(#{1,3})\s+(.+)", line)
         if match:
             level = len(match[1])
-            title, label, has_math = heading(match[2], level)
-            if level == 1 and not data["headings"]:
-                # Keep the source chapter number in a standalone section such as 3.2.
-                numbered = re.match(r"(?:第\s*(\d+)\s*章|(\d+)\.\d+)", label)
-                if numbered:
-                    data["chapter_number"] = int(numbered[1] or numbered[2])
+            prefix, name = numbered_heading(match[2], level, numbers, chapter)
+            title, label, has_math = heading(prefix, name)
+            data["chapter_number"] = numbers[0]
             command = ("section", "subsection", "subsubsection")[level - 1]
             result.append(r"\phantomsection" + "\\" + command + "*{" + title + "}")
             if level < 3:
